@@ -564,6 +564,26 @@ fn layout_of_uncached<'tcx>(
 
             let info = tcx.coroutine_layout(def_id, args)?;
 
+            let suspend_variants = info
+                .variant_source_info
+                .iter_enumerated()
+                .filter_map(|(idx, source_info)| {
+                    source_info.span.is_desugaring(rustc_span::DesugaringKind::Await).then_some(idx)
+                })
+                .collect::<Vec<_>>();
+            if let [single_suspend_variant] = suspend_variants {
+                let variant_coroutine = info.variant_fields[single_suspend_variant]
+                    .iter()
+                    .find_map(|field| {
+                        let field_ty = &info.field_tys[*field];
+                        field_ty.ty.is_coroutine().then_some(field_ty)
+                    })
+                    .expect("every suspend variant must contain a field that is a coroutine body");
+                tracing::info!("can optimize: {variant_coroutine:?}");
+
+                tracing::info!("layout: {:#?}", cx.layout_of(variant_coroutine.ty));
+            }
+
             let local_layouts = info
                 .field_tys
                 .iter()
