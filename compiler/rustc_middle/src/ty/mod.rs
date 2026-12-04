@@ -2188,16 +2188,16 @@ impl<'tcx> TyCtxt<'tcx> {
             if arg_cor_ty.is_coroutine() {
                 let span = self.def_span(def_id);
                 let source_info = SourceInfo::outermost(span);
-                // Even minimal, empty coroutine has 3 states (RESERVED_VARIANTS),
-                // so variant_fields and variant_source_info should have 3 elements.
+                let optimization = rustc_abi::CoroutineOptimization::None;
                 let variant_fields: IndexVec<VariantIdx, IndexVec<FieldIdx, CoroutineSavedLocal>> =
-                    iter::repeat(IndexVec::new()).take(CoroutineArgs::RESERVED_VARIANTS).collect();
+                    iter::repeat(IndexVec::new()).take(optimization.reserved_variants()).collect();
                 let variant_source_info: IndexVec<VariantIdx, SourceInfo> =
-                    iter::repeat(source_info).take(CoroutineArgs::RESERVED_VARIANTS).collect();
+                    iter::repeat(source_info).take(optimization.reserved_variants()).collect();
                 let proxy_layout = CoroutineLayout {
                     field_tys: [].into(),
                     variant_fields,
                     variant_source_info,
+                    optimization,
                     storage_conflicts: BitMatrix::new(0, 0),
                     // FIXME(-Zpack-coroutine-layout): Stop ignoring the flag here.
                     pack: rustc_abi::PackCoroutineLayout::Classic,

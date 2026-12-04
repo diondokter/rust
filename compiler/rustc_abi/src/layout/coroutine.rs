@@ -159,7 +159,7 @@ fn coroutine_saved_local_eligibility<VariantIdx: Idx, FieldIdx: Idx, LocalIdx: I
 pub(super) fn layout<'a, F, VariantIdx, FieldIdx, LocalIdx>(
     calc: &super::LayoutCalculator<impl HasDataLayout>,
     local_layouts: &IndexSlice<LocalIdx, F>,
-    mut prefix_layouts: IndexVec<FieldIdx, F>,
+    upvar_layouts: IndexVec<FieldIdx, F>,
     variant_fields: &IndexSlice<VariantIdx, IndexVec<FieldIdx, LocalIdx>>,
     storage_conflicts: &BitMatrix<LocalIdx, LocalIdx>,
     tag_to_layout: impl Fn(Scalar) -> F,
@@ -172,13 +172,15 @@ where
 {
     use SavedLocalEligibility::*;
 
+    tracing::info!("variant fields: {:?}", variant_fields);
+
     let (ineligible_locals, assignments) =
         coroutine_saved_local_eligibility(local_layouts.len(), variant_fields, storage_conflicts);
 
     // Build a prefix layout, including "promoting" all ineligible
     // locals as part of the prefix. We compute the layout of all of
     // these fields at once to get optimal packing.
-    let tag_index = prefix_layouts.next_index();
+    let tag_index = upvar_layouts.next_index();
 
     // `variant_fields` already accounts for the reserved variants, so no need to add them.
     let max_discr = (variant_fields.len() - 1) as u128;
@@ -188,11 +190,18 @@ where
         valid_range: WrappingRange { start: 0, end: max_discr },
     };
 
+    let mut prefix_layout = upvar_layouts;
     let promoted_layouts = ineligible_locals.iter().map(|local| local_layouts[local]);
-    prefix_layouts.push(tag_to_layout(tag));
-    prefix_layouts.extend(promoted_layouts);
+    prefix_layout.push(tag_to_layout(tag));
+    let promoted_index = prefix_layout.next_index();
+    prefix_layout.extend(promoted_layouts);
+
+    tracing::info!("upvars: {:?}", &prefix_layout[..tag_index]);
+    tracing::info!("tag: {:?}", &prefix_layout[tag_index]);
+    tracing::info!("promoted: {:?}", &prefix_layout[promoted_index..]);
+
     let prefix = calc.layout_of_univariant(
-        &prefix_layouts,
+        &prefix_layout,
         &ReprOptions::default(),
         StructKind::AlwaysSized,
     )?;

@@ -1,8 +1,9 @@
 //! Values computed by queries that use MIR.
 
+use std::borrow::Cow;
 use std::fmt::{self, Debug};
 
-use rustc_abi::{FieldIdx, PackCoroutineLayout, VariantIdx};
+use rustc_abi::{CoroutineOptimization, FieldIdx, PackCoroutineLayout, VariantIdx};
 use rustc_errors::ErrorGuaranteed;
 use rustc_index::IndexVec;
 use rustc_index::bit_set::BitMatrix;
@@ -47,6 +48,11 @@ pub struct CoroutineLayout<'tcx> {
     /// await).
     pub variant_source_info: IndexVec<VariantIdx, SourceInfo>,
 
+    /// If and how the coroutine is optimized
+    #[type_foldable(identity)]
+    #[type_visitable(ignore)]
+    pub optimization: CoroutineOptimization,
+
     /// Which saved locals are storage-live at the same time. Locals that do not
     /// have conflicts with each other are allowed to overlap in the computed
     /// layout.
@@ -60,6 +66,26 @@ pub struct CoroutineLayout<'tcx> {
     pub pack: PackCoroutineLayout,
 }
 
+impl CoroutineLayout<'_> {
+    /// Returns the name of variant `v`
+    pub fn variant_name(&self, v: VariantIdx) -> Cow<'static, str> {
+        match (self.optimization, v.as_usize()) {
+            (CoroutineOptimization::None, ty::CoroutineArgs::UNRESUMED) => {
+                Cow::from(ty::CoroutineArgs::UNRESUMED_NAME)
+            }
+            (CoroutineOptimization::None, ty::CoroutineArgs::RETURNED) => {
+                Cow::from(ty::CoroutineArgs::RETURNED_NAME)
+            }
+            (CoroutineOptimization::None, ty::CoroutineArgs::POISONED) => {
+                Cow::from(ty::CoroutineArgs::POISONED_NAME)
+            }
+            (optimization, _) => {
+                Cow::from(format!("Suspend{}", v.as_usize() - optimization.reserved_variants()))
+            }
+        }
+    }
+}
+
 impl Debug for CoroutineLayout<'_> {
     fn fmt(&self, fmt: &mut fmt::Formatter<'_>) -> fmt::Result {
         fmt.debug_struct("CoroutineLayout")
@@ -70,7 +96,7 @@ impl Debug for CoroutineLayout<'_> {
                 let mut map = fmt.debug_map();
                 for (idx, fields) in self.variant_fields.iter_enumerated() {
                     map.key_with(|fmt| {
-                        let variant_name = ty::CoroutineArgs::variant_name(idx);
+                        let variant_name = self.variant_name(idx);
                         if fmt.alternate() {
                             write!(fmt, "{variant_name:9}({idx:?})")
                         } else {
@@ -83,6 +109,7 @@ impl Debug for CoroutineLayout<'_> {
                 map.finish()
             })
             .field("storage_conflicts", &self.storage_conflicts)
+            .field("optimization", &self.optimization)
             .finish()
     }
 }

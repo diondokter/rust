@@ -7,7 +7,7 @@ use rustc_codegen_ssa::debuginfo::{tag_base_type, wants_c_like_enum_debuginfo};
 use rustc_codegen_ssa::traits::{ConstCodegenMethods, MiscCodegenMethods};
 use rustc_index::IndexVec;
 use rustc_middle::ty::layout::{LayoutOf, TyAndLayout};
-use rustc_middle::ty::{self, AdtDef, CoroutineArgs, CoroutineArgsExt, Ty};
+use rustc_middle::ty::{self, AdtDef, CoroutineArgsExt, Ty};
 use rustc_span::bug;
 use smallvec::smallvec;
 
@@ -730,7 +730,7 @@ fn build_union_fields_for_direct_tag_coroutine<'ll, 'tcx>(
         coroutine_type_di_node,
         variant_range
             .clone()
-            .map(|variant_index| (variant_index, CoroutineArgs::variant_name(variant_index))),
+            .map(|variant_index| (variant_index, coroutine_layout.variant_name(variant_index))),
         if cx.sess().opts.unstable_opts.debug_info_type_line_numbers {
             Some(coroutine_def_id)
         } else {

@@ -11,9 +11,9 @@ use rustc_index::bit_set::BitMatrix;
 use tracing::debug;
 
 use crate::{
-    Align, BackendLaneCount, BackendRepr, FieldsShape, HasDataLayout, IndexSlice, IndexVec,
-    Integer, LayoutData, NicheOptimizations, NumScalableVectors, Primitive, ReprOptions, Scalar,
-    Size, StructKind, TargetDataLayout, Variants, WrappingRange,
+    Align, BackendLaneCount, BackendRepr, CoroutineOptimization, FieldsShape, HasDataLayout,
+    IndexSlice, IndexVec, Integer, LayoutData, NicheOptimizations, NumScalableVectors, Primitive,
+    ReprOptions, Scalar, Size, StructKind, TargetDataLayout, Variants, WrappingRange,
 };
 
 mod coroutine;
@@ -244,8 +244,9 @@ impl<Cx: HasDataLayout> LayoutCalculator<Cx> {
     /// fields may be shared between multiple variants (see the [`coroutine`] module for details).
     pub fn layout_of_coroutine<'a, F, VariantIdx, FieldIdx, LocalIdx>(
         &self,
+        optimization: CoroutineOptimization,
         local_layouts: &IndexSlice<LocalIdx, F>,
-        prefix_layouts: IndexVec<FieldIdx, F>,
+        upvar_layouts: IndexVec<FieldIdx, F>,
         variant_fields: &IndexSlice<VariantIdx, IndexVec<FieldIdx, LocalIdx>>,
         storage_conflicts: &BitMatrix<LocalIdx, LocalIdx>,
         tag_to_layout: impl Fn(Scalar) -> F,
@@ -259,7 +260,7 @@ impl<Cx: HasDataLayout> LayoutCalculator<Cx> {
         coroutine::layout(
             self,
             local_layouts,
-            prefix_layouts,
+            upvar_layouts,
             variant_fields,
             storage_conflicts,
             tag_to_layout,

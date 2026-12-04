@@ -3,9 +3,10 @@ use std::range::{RangeFrom, RangeToInclusive};
 use rustc_abi::Integer::{I8, I32};
 use rustc_abi::Primitive::{self, Float, Int, Pointer};
 use rustc_abi::{
-    self as abi, AddressSpace, BackendRepr, FIRST_VARIANT, FieldIdx, FieldsShape, HasDataLayout,
-    Layout, LayoutCalculatorError, LayoutData, Niche, NicheOptimizations, ReprOptions, Scalar,
-    Size, StructKind, TagEncoding, VariantIdx, Variants, WrappingRange,
+    self as abi, AddressSpace, BackendRepr, CoroutineOptimization, FIRST_VARIANT, FieldIdx,
+    FieldsShape, HasDataLayout, Layout, LayoutCalculatorError, LayoutData, Niche,
+    NicheOptimizations, ReprOptions, Scalar, Size, StructKind, TagEncoding, VariantIdx, Variants,
+    WrappingRange,
 };
 use rustc_attr_ir::find_attr;
 use rustc_attr_ir::lang_items::LangItem;
@@ -19,8 +20,7 @@ use rustc_middle::ty::layout::{
 };
 use rustc_middle::ty::print::with_no_trimmed_paths;
 use rustc_middle::ty::{
-    self, AdtDef, CoroutineArgsExt, EarlyBinder, PseudoCanonicalInput, Ty, TyCtxt,
-    TypeVisitableExt, Unnormalized,
+    self, AdtDef, EarlyBinder, PseudoCanonicalInput, Ty, TyCtxt, TypeVisitableExt, Unnormalized,
 };
 use rustc_session::{DataTypeKind, FieldInfo, FieldKind, SizeKind, VariantInfo};
 use rustc_span::{Symbol, bug, sym};
@@ -564,15 +564,12 @@ fn layout_of_uncached<'tcx>(
 
             let info = tcx.coroutine_layout(def_id, args)?;
 
-            let suspend_variants = info
-                .variant_source_info
-                .iter_enumerated()
-                .filter_map(|(idx, source_info)| {
-                    source_info.span.is_desugaring(rustc_span::DesugaringKind::Await).then_some(idx)
-                })
-                .collect::<Vec<_>>();
-            if let [single_suspend_variant] = suspend_variants {
-                let variant_coroutine = info.variant_fields[single_suspend_variant]
+            if info.optimization == CoroutineOptimization::SingleSuspensionOutsourced {
+                let variant_coroutine = info
+                    .variant_fields
+                    .iter()
+                    .next()
+                    .unwrap()
                     .iter()
                     .find_map(|field| {
                         let field_ty = &info.field_tys[*field];
@@ -595,7 +592,7 @@ fn layout_of_uncached<'tcx>(
                 })
                 .try_collect::<IndexVec<_, _>>()?;
 
-            let prefix_layouts = args
+            let upvar_layouts = args
                 .as_coroutine()
                 .upvar_tys()
                 .iter()
@@ -605,8 +602,9 @@ fn layout_of_uncached<'tcx>(
             let layout = cx
                 .calc
                 .layout_of_coroutine(
+                    info.optimization,
                     &local_layouts,
-                    prefix_layouts,
+                    upvar_layouts,
                     &info.variant_fields,
                     &info.storage_conflicts,
                     |tag| TyAndLayout {
@@ -1149,7 +1147,7 @@ fn variant_info_for_coroutine<'tcx>(
             }
 
             VariantInfo {
-                name: Some(Symbol::intern(&ty::CoroutineArgs::variant_name(variant_idx))),
+                name: Some(Symbol::intern(&coroutine.variant_name(variant_idx))),
                 kind: SizeKind::Exact,
                 size: variant_size.bytes(),
                 align: variant_layout.align.bytes(),

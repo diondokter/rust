@@ -8,7 +8,7 @@ use rustc_hir::def::CtorKind;
 use rustc_index::IndexSlice;
 use rustc_middle::mir::CoroutineLayout;
 use rustc_middle::ty::layout::{LayoutOf, TyAndLayout};
-use rustc_middle::ty::{self, AdtDef, CoroutineArgs, CoroutineArgsExt, Ty, VariantDef};
+use rustc_middle::ty::{self, AdtDef, Ty, VariantDef};
 use rustc_span::{Span, Symbol, bug};
 
 use super::type_map::{DINodeCreationResult, UniqueTypeId};
@@ -295,7 +295,7 @@ fn build_coroutine_variant_struct_type_di_node<'ll, 'tcx>(
     coroutine_layout: &CoroutineLayout<'tcx>,
     common_upvar_names: &IndexSlice<FieldIdx, Symbol>,
 ) -> &'ll DIType {
-    let variant_name = CoroutineArgs::variant_name(variant_index);
+    let variant_name = coroutine_layout.variant_name(variant_index);
     let unique_type_id = UniqueTypeId::for_enum_variant_struct_type(
         cx.tcx,
         coroutine_type_and_layout.ty,
