@@ -17,7 +17,6 @@ use crate::mir::interpret::{
 };
 use crate::mir::visit::Visitor;
 use crate::mir::*;
-use crate::ty::CoroutineArgsExt;
 
 const INDENT: &str = "    ";
 /// Alignment for lining up comments following MIR statements
@@ -574,7 +573,12 @@ fn write_coroutine_layout<'tcx>(
     options: PrettyPrintMirOptions,
 ) -> io::Result<()> {
     let CoroutineLayout {
-        field_tys, variant_fields, variant_source_info, storage_conflicts, ..
+        field_tys,
+        variant_fields,
+        variant_source_info,
+        storage_conflicts,
+        optimization,
+        ..
     } = layout;
 
     writeln!(w, "{INDENT}coroutine layout {{")?;
@@ -593,7 +597,7 @@ fn write_coroutine_layout<'tcx>(
 
     writeln!(w, "{INDENT}{INDENT}variant_fields = {{")?;
     for (variant, fields) in variant_fields.iter_enumerated() {
-        let variant_name = ty::CoroutineArgs::variant_name(variant);
+        let variant_name = layout.variant_name(variant);
         let header = format!("{INDENT}{INDENT}{INDENT}{variant_name:9}({variant:?}): {fields:?},");
         if options.include_extra_comments {
             let source_info = variant_source_info[variant];
@@ -603,6 +607,7 @@ fn write_coroutine_layout<'tcx>(
         }
     }
     writeln!(w, "{INDENT}{INDENT}}}")?;
+    writeln!(w, "{INDENT}{INDENT}optimization: {optimization:?}")?;
     writeln!(w, "{INDENT}{INDENT}storage_conflicts = {storage_conflicts:?}")?;
     writeln!(w, "{INDENT}}}")
 }

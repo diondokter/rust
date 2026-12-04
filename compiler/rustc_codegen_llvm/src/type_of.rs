@@ -5,7 +5,7 @@ use rustc_abi::{Align, BackendRepr, FieldsShape, Scalar, Size, Variants};
 use rustc_codegen_ssa::traits::*;
 use rustc_middle::ty::layout::{LayoutOf, TyAndLayout};
 use rustc_middle::ty::print::{with_no_trimmed_paths, with_no_visible_paths};
-use rustc_middle::ty::{self, CoroutineArgsExt, Ty, TypeVisitableExt};
+use rustc_middle::ty::{self, Ty, TypeVisitableExt};
 use rustc_span::{DUMMY_SP, Span, bug};
 use tracing::debug;
 
@@ -62,10 +62,10 @@ fn uncached_llvm_type<'ll, 'tcx>(
                     write!(&mut name, "::{}", def.variant(index).name).unwrap();
                 }
             }
-            if let (&ty::Coroutine(_, _), &Variants::Single { index }) =
+            if let (&ty::Coroutine(def_id, args), &Variants::Single { index }) =
                 (layout.ty.kind(), &layout.variants)
             {
-                write!(&mut name, "::{}", ty::CoroutineArgs::variant_name(index)).unwrap();
+                write!(&mut name, "::{}", cx.tcx.coroutine_layout(def_id, args).unwrap().variant_name(index)).unwrap();
             }
             Some(name)
         }

@@ -56,6 +56,7 @@ use rustc_error_messages::{DiagArgValue, IntoDiagArg};
 use rustc_errors::{Diag, DiagCtxtHandle, Diagnostic, Level, msg};
 use rustc_hashes::Hash64;
 use rustc_index::{Idx, IndexSlice, IndexVec};
+use rustc_macros::{Decodable, Encodable};
 #[cfg(feature = "nightly")]
 use rustc_macros::{Decodable_NoContext, Encodable_NoContext, StableHash};
 #[cfg(feature = "nightly")]
@@ -2599,5 +2600,23 @@ impl<FieldIdx: Idx> VariantLayout<FieldIdx> {
 
     pub fn has_fields(&self) -> bool {
         self.field_offsets.len() > 0
+    }
+}
+
+#[derive(Debug, Copy, Clone, PartialEq, Eq)]
+#[derive(Encodable, Decodable, StableHash)]
+pub enum CoroutineOptimization {
+    None,
+    /// Instead of forming our own state machine, we outsource it to the single suspension point we have.
+    /// We'll only have a single variant that will be put in a union later
+    SingleSuspensionOutsourced,
+}
+
+impl CoroutineOptimization {
+    pub fn reserved_variants(&self) -> usize {
+        match self {
+            CoroutineOptimization::None => 3,
+            CoroutineOptimization::SingleSuspensionOutsourced => 0,
+        }
     }
 }

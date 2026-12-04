@@ -187,6 +187,9 @@ struct TransformVisitor<'tcx> {
     // A map from a suspension point in a block to the locals which have live storage at that point
     storage_liveness: IndexVec<BasicBlock, Option<DenseBitSet<Local>>>,
 
+    // The number of reserved variants, depends on the optimization being done
+    reserved_variants: usize,
+
     // A list of suspension points, generated during the transform
     suspension_points: Vec<SuspensionPoint<'tcx>>,
 
@@ -497,7 +500,7 @@ impl<'tcx> MutVisitor<'tcx> for TransformVisitor<'tcx> {
                 // We must assign the value first in case it gets declared dead below
                 self.make_state(value.clone(), source_info, false, &mut data.statements);
                 // Yield state.
-                let state = CoroutineArgs::RESERVED_VARIANTS + self.suspension_points.len();
+                let state = self.reserved_variants + self.suspension_points.len();
 
                 // The resume arg target location might itself be remapped if its base local is
                 // live across a yield.
@@ -1172,6 +1175,7 @@ impl<'tcx> crate::MirPass<'tcx> for StateTransform {
             remap,
             storage_liveness,
             always_live_locals,
+            reserved_variants: layout.optimization.reserved_variants(),
             suspension_points: Vec::new(),
             discr_ty,
             new_ret_local,

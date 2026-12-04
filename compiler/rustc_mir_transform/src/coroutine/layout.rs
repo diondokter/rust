@@ -23,7 +23,7 @@
 use std::ops;
 
 use itertools::izip;
-use rustc_abi::{FieldIdx, PackCoroutineLayout, VariantIdx};
+use rustc_abi::{CoroutineOptimization, FieldIdx, PackCoroutineLayout, VariantIdx};
 use rustc_attr_ir::find_attr;
 use rustc_attr_ir::lang_items::LangItem;
 use rustc_data_structures::fx::FxHashSet;
@@ -34,7 +34,7 @@ use rustc_index::{Idx, IndexVec};
 use rustc_infer::traits::TraitErrors;
 use rustc_lint_defs::builtin::MUST_NOT_SUSPEND;
 use rustc_middle::mir::*;
-use rustc_middle::ty::{self, CoroutineArgs, CoroutineArgsExt, Ty, TyCtxt, TypingMode};
+use rustc_middle::ty::{self, Ty, TyCtxt, TypingMode};
 use rustc_mir_dataflow::impls::{
     MaybeBorrowedLocals, MaybeLiveLocals, MaybeRequiresStorage, MaybeStorageLive,
     always_storage_live_locals,
@@ -355,6 +355,12 @@ pub(super) fn compute_layout<'tcx>(
         storage_liveness,
     } = liveness;
 
+    let optimization = if live_locals_at_suspension_points.len() == 1 {
+        CoroutineOptimization::SingleSuspensionOutsourced
+    } else {
+        CoroutineOptimization::None
+    };
+
     // Gather live local types.
     let mut tys: IndexVec<CoroutineSavedLocal, CoroutineSavedTy<'_>> = saved_locals
         .iter_enumerated()
@@ -394,7 +400,7 @@ pub(super) fn compute_layout<'tcx>(
     // (RETURNED, POISONED) of the function.
     let body_span = body.source_scopes[OUTERMOST_SOURCE_SCOPE].span;
     let mut variant_source_info: IndexVec<VariantIdx, SourceInfo> = IndexVec::with_capacity(
-        CoroutineArgs::RESERVED_VARIANTS + live_locals_at_suspension_points.len(),
+        optimization.reserved_variants() + live_locals_at_suspension_points.len(),
     );
     variant_source_info.extend([
         SourceInfo::outermost(body_span.shrink_to_lo()),
@@ -409,13 +415,13 @@ pub(super) fn compute_layout<'tcx>(
     // Create a map from local indices to coroutine struct indices.
     let mut variant_fields: IndexVec<VariantIdx, _> = IndexVec::from_elem_n(
         IndexVec::new(),
-        CoroutineArgs::RESERVED_VARIANTS + live_locals_at_suspension_points.len(),
+        optimization.reserved_variants() + live_locals_at_suspension_points.len(),
     );
     let mut remap = IndexVec::from_elem_n(None, saved_locals.domain_size());
     for (live_locals, &source_info_at_suspension_point, (variant_index, fields)) in izip!(
         &live_locals_at_suspension_points,
         &source_info_at_suspension_points,
-        variant_fields.iter_enumerated_mut().skip(CoroutineArgs::RESERVED_VARIANTS)
+        variant_fields.iter_enumerated_mut().skip(optimization.reserved_variants())
     ) {
         *fields = live_locals.iter().collect();
         for (idx, &saved_local) in fields.iter_enumerated() {
@@ -445,6 +451,7 @@ pub(super) fn compute_layout<'tcx>(
         field_tys: tys,
         variant_fields,
         variant_source_info,
+        optimization,
         storage_conflicts,
         // FIXME(-Zpack-coroutine-layout): Stop ignoring the flag here.
         pack: PackCoroutineLayout::Classic,
