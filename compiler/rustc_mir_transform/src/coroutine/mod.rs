@@ -62,7 +62,7 @@ use drop::{
 };
 pub(super) use layout::mir_coroutine_witnesses;
 use layout::{CoroutineSavedLocals, compute_layout, locals_live_across_suspend_points};
-use rustc_abi::{FieldIdx, VariantIdx};
+use rustc_abi::{CoroutineOptimization, FieldIdx, VariantIdx};
 use rustc_attr_ir::lang_items::LangItem;
 use rustc_data_structures::thin_vec::{ThinVec, thin_vec};
 use rustc_hir::{self as hir, CoroutineDesugaring, CoroutineKind};
@@ -997,6 +997,70 @@ fn create_coroutine_resume_function<'tcx>(
     }
 }
 
+#[tracing::instrument(level = "trace", skip(tcx, transform, body))]
+fn create_coroutine_outsourced_resume_function<'tcx>(
+    tcx: TyCtxt<'tcx>,
+    transform: TransformVisitor<'tcx>,
+    body: &mut Body<'tcx>,
+) {
+    let mut cases = Vec::new();
+
+    // Jump to the entry point on the unresumed
+    cases.insert(0, (CoroutineArgs::UNRESUMED, START_BLOCK));
+
+    let default_block = create_cases(body, &transform, Operation::Resume)[0].1;
+    insert_switch(body, cases, &transform, default_block);
+
+    match transform.coroutine_kind {
+        CoroutineKind::Coroutine(_)
+        | CoroutineKind::Desugared(CoroutineDesugaring::Async | CoroutineDesugaring::AsyncGen, _) =>
+        {
+            make_coroutine_state_argument_pinned(tcx, body);
+        }
+        // Iterator::next doesn't accept a pinned argument,
+        // unlike for all other coroutine kinds.
+        CoroutineKind::Desugared(CoroutineDesugaring::Gen, _) => {
+            make_coroutine_state_argument_indirect(tcx, body);
+        }
+    }
+
+    // Iterator::next has no resume argument, so initialize the unit resume
+    // local at the start of each invocation.
+    if let CoroutineKind::Desugared(CoroutineDesugaring::Gen, _) = transform.coroutine_kind {
+        let source_info = SourceInfo::outermost(body.span);
+        body.basic_blocks_mut()[START_BLOCK].statements.insert(
+            0,
+            Statement::new(
+                source_info,
+                StatementKind::Assign(Box::new((
+                    CTX_ARG.into(),
+                    Rvalue::Use(
+                        Operand::zero_sized_constant(tcx.types.unit, source_info.span),
+                        WithRetag::Yes,
+                    ),
+                ))),
+            ),
+        );
+    }
+
+    // Make sure we remove dead blocks to remove
+    // unrelated code from the drop part of the function
+    simplify::remove_dead_blocks(body);
+
+    pm::run_passes_no_validate(tcx, body, &[&abort_unwinding_calls::AbortUnwindingCalls], None);
+
+    // Run derefer to fix Derefs that are not in the first place
+    deref_finder(tcx, body, false);
+
+    if transform.coroutine_kind.is_async_desugaring() {
+        transform_async_context(tcx, body);
+    }
+
+    if let Some(dumper) = MirDumper::new(tcx, "coroutine_resume", body) {
+        dumper.dump_mir(body);
+    }
+}
+
 /// An operation that can be performed on a coroutine.
 #[derive(PartialEq, Copy, Clone, Debug)]
 enum Operation {
@@ -1159,6 +1223,7 @@ impl<'tcx> crate::MirPass<'tcx> for StateTransform {
         // `remap` gives a mapping from local indices onto coroutine struct indices
         // `storage_liveness` tells us which locals have live storage at suspension points
         let (remap, layout, storage_liveness) = compute_layout(liveness_info, body);
+        let optimization = layout.optimization;
 
         let can_return = can_return(tcx, body, body.typing_env(tcx));
 
@@ -1261,7 +1326,14 @@ impl<'tcx> crate::MirPass<'tcx> for StateTransform {
         }
 
         // Create the Coroutine::resume / Future::poll function
-        create_coroutine_resume_function(tcx, transform, body, can_return, can_unwind);
+        match optimization {
+            CoroutineOptimization::None => {
+                create_coroutine_resume_function(tcx, transform, body, can_return, can_unwind);
+            }
+            CoroutineOptimization::SingleSuspensionOutsourced => {
+                create_coroutine_outsourced_resume_function(tcx, transform, body);
+            }
+        }
     }
 
     fn policy(&self, _ctx: &crate::PassCtx<'_>) -> PassPolicy {

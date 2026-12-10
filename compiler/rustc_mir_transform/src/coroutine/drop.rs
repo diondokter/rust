@@ -184,22 +184,35 @@ pub(super) fn create_coroutine_drop_shim<'tcx>(
     let mut body = body.clone();
     // Take the coroutine info out of the body, since the drop shim is
     // not a coroutine body itself; it just has its drop built out of it.
-    let _ = body.coroutine.take();
+    let c = body.coroutine.take().unwrap();
     // Make sure the resume argument is not included here, since we're
     // building a body for `drop_glue`.
     body.arg_count = 1;
 
     let source_info = SourceInfo::outermost(body.span);
 
-    let mut cases = create_cases(&mut body, transform, Operation::Drop);
+    match c.coroutine_layout.unwrap().optimization {
+        CoroutineOptimization::None => {
+            let mut cases = create_cases(&mut body, transform, Operation::Drop);
 
-    cases.insert(0, (CoroutineArgs::UNRESUMED, drop_clean));
+            cases.insert(0, (CoroutineArgs::UNRESUMED, drop_clean));
 
-    // The returned state and the poisoned state fall through to the default
-    // case which is just to return
+            // The returned state and the poisoned state fall through to the default
+            // case which is just to return
 
-    let default_block = insert_term_block(&mut body, TerminatorKind::Return);
-    insert_switch(&mut body, cases, transform, default_block);
+            let default_block = insert_term_block(&mut body, TerminatorKind::Return);
+            insert_switch(&mut body, cases, transform, default_block);
+        }
+        CoroutineOptimization::SingleSuspensionOutsourced => {
+            let mut cases = Vec::new();
+
+            // Jump to the entry point on the unresumed
+            cases.insert(0, (CoroutineArgs::UNRESUMED, START_BLOCK));
+
+            let default_block = create_cases(&mut body, &transform, Operation::Drop)[0].1;
+            insert_switch(&mut body, cases, &transform, default_block);
+        }
+    }
 
     for block in body.basic_blocks_mut() {
         let kind = &mut block.terminator.kind;

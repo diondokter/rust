@@ -257,14 +257,24 @@ impl<Cx: HasDataLayout> LayoutCalculator<Cx> {
         FieldIdx: Idx,
         LocalIdx: Idx,
     {
-        coroutine::layout(
-            self,
-            local_layouts,
-            upvar_layouts,
-            variant_fields,
-            storage_conflicts,
-            tag_to_layout,
-        )
+        match optimization {
+            CoroutineOptimization::None => coroutine::layout_normal(
+                self,
+                local_layouts,
+                upvar_layouts,
+                variant_fields,
+                storage_conflicts,
+                tag_to_layout,
+            ),
+            CoroutineOptimization::SingleSuspensionOutsourced => coroutine::layout_single(
+                self,
+                local_layouts,
+                upvar_layouts,
+                variant_fields,
+                storage_conflicts,
+                tag_to_layout,
+            ),
+        }
     }
 
     /// Compute the layout for a univariant (see [`Variants::Single`]).

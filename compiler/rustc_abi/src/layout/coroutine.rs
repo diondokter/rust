@@ -20,6 +20,7 @@
 //! of any variant.
 
 use std::iter;
+use std::num::NonZeroUsize;
 
 use rustc_index::bit_set::{BitMatrix, DenseBitSet};
 use rustc_index::{Idx, IndexSlice, IndexVec};
@@ -156,7 +157,7 @@ fn coroutine_saved_local_eligibility<VariantIdx: Idx, FieldIdx: Idx, LocalIdx: I
 }
 
 /// Compute the full coroutine layout.
-pub(super) fn layout<'a, F, VariantIdx, FieldIdx, LocalIdx>(
+pub(super) fn layout_normal<'a, F, VariantIdx, FieldIdx, LocalIdx>(
     calc: &super::LayoutCalculator<impl HasDataLayout>,
     local_layouts: &IndexSlice<LocalIdx, F>,
     upvar_layouts: IndexVec<FieldIdx, F>,
@@ -189,6 +190,8 @@ where
         value: Primitive::Int(discr_int, /* signed = */ false),
         valid_range: WrappingRange { start: 0, end: max_discr },
     };
+
+    tracing::info!("local layouts: {local_layouts:?}");
 
     let mut prefix_layout = upvar_layouts;
     let promoted_layouts = ineligible_locals.iter().map(|local| local_layouts[local]);
@@ -338,6 +341,39 @@ where
         // FIXME: Remove when <https://github.com/rust-lang/rust/issues/125735> is implemented and aliased coroutine fields are wrapped in `UnsafePinned`.
         largest_niche: None,
         uninhabited,
+        size,
+        align,
+        max_repr_align: None,
+        unadjusted_abi_align: align,
+        trivial_abi: size == Size::ZERO && align == Align::ONE,
+        randomization_seed: Default::default(),
+    })
+}
+
+/// Compute the full coroutine layout.
+pub(super) fn layout_single<'a, F, VariantIdx, FieldIdx, LocalIdx>(
+    calc: &super::LayoutCalculator<impl HasDataLayout>,
+    local_layouts: &IndexSlice<LocalIdx, F>,
+    upvar_layouts: IndexVec<FieldIdx, F>,
+    variant_fields: &IndexSlice<VariantIdx, IndexVec<FieldIdx, LocalIdx>>,
+    storage_conflicts: &BitMatrix<LocalIdx, LocalIdx>,
+    tag_to_layout: impl Fn(Scalar) -> F,
+) -> super::LayoutCalculatorResult<FieldIdx, VariantIdx, F>
+where
+    F: core::ops::Deref<Target = &'a LayoutData<FieldIdx, VariantIdx>> + core::fmt::Debug + Copy,
+    VariantIdx: Idx,
+    FieldIdx: Idx,
+    LocalIdx: Idx,
+{
+    let size = Size::from_bytes(16);
+    let align = Align::FOUR;
+
+    Ok(LayoutData {
+        variants: Variants::Single { index: VariantIdx::new(0) },
+        fields: FieldsShape::Union(NonZeroUsize::new(2).unwrap()),
+        backend_repr: BackendRepr::Memory { sized: true },
+        largest_niche: None,
+        uninhabited: false, // todo
         size,
         align,
         max_repr_align: None,

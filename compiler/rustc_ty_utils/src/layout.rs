@@ -564,23 +564,6 @@ fn layout_of_uncached<'tcx>(
 
             let info = tcx.coroutine_layout(def_id, args)?;
 
-            if info.optimization == CoroutineOptimization::SingleSuspensionOutsourced {
-                let variant_coroutine = info
-                    .variant_fields
-                    .iter()
-                    .next()
-                    .unwrap()
-                    .iter()
-                    .find_map(|field| {
-                        let field_ty = &info.field_tys[*field];
-                        field_ty.ty.is_coroutine().then_some(field_ty)
-                    })
-                    .expect("every suspend variant must contain a field that is a coroutine body");
-                tracing::info!("can optimize: {variant_coroutine:?}");
-
-                tracing::info!("layout: {:#?}", cx.layout_of(variant_coroutine.ty));
-            }
-
             let local_layouts = info
                 .field_tys
                 .iter()
